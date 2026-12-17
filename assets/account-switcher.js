@@ -7029,7 +7029,7 @@
         } else if (conn === "offline") {
             summaryKind = "warning";
             summaryText = t("antigravityOffline");
-        } else if (conn !== "disconnected" && conn !== "connected" && !allHealthy) {
+        } else if (conn === "disconnected" || (conn !== "connected" && !allHealthy)) {
             summaryKind = "warning";
             summaryText = t("disconnected");
         }

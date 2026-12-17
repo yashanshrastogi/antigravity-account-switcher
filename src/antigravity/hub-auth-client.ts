@@ -7,6 +7,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import * as path from "node:path";
 import { isAntigravityIde, extractExecutablePath, parsePosixCommandLine } from "./hub-detector";
+import { getPosixProcessListArgs } from "./posix-process-list";
 
 const execFileAsync = promisify(execFile);
 
@@ -28,8 +29,11 @@ export interface AntigravityBackendSession {
     backendType: "agy" | "language_server";
     hubPort: number;
     lsPort: number;
+    lsProtocol?: "https" | "http";
     csrfToken: string;
 }
+
+const portProtocolCache = new Map<number, "https" | "http">();
 
 interface AgyProcessInfo {
     ProcessId: number;
@@ -334,10 +338,48 @@ function probeConnectRpcPort(
     });
 }
 
+function probeHttpPort(
+    port: number
+): Promise<boolean> {
+    return new Promise((resolve) => {
+        const request = http.request(
+            {
+                hostname: "127.0.0.1",
+                port,
+                path: `/${LANGUAGE_SERVER_SERVICE}/GetUserStatus`,
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Connect-Protocol-Version": "1",
+                    "Content-Length": "2",
+                },
+            },
+            (response) => {
+                response.resume();
+                response.on("end", () => {
+                    resolve((response.statusCode ?? 0) > 0);
+                });
+            }
+        );
+
+        request.setTimeout(3_000, () => {
+            request.destroy();
+            resolve(false);
+        });
+
+        request.on("error", () => {
+            resolve(false);
+        });
+
+        request.write("{}");
+        request.end();
+    });
+}
+
 async function detectLanguageServerPort(
     listeners: number[],
     hubPort: number
-): Promise<number> {
+): Promise<{ lsPort: number; lsProtocol: "https" | "http" }> {
     try {
         const home = os.homedir();
         const candidateDirs = [
@@ -349,12 +391,21 @@ async function detectLanguageServerPort(
             if (fs.existsSync(file)) {
                 const data = JSON.parse(fs.readFileSync(file, "utf-8"));
                 if (data?.httpsPort && listeners.includes(data.httpsPort)) {
-                    return data.httpsPort;
+                    portProtocolCache.set(data.httpsPort, "https");
+                    return { lsPort: data.httpsPort, lsProtocol: "https" };
+                }
+                if (
+                    (!data?.httpsPort || data.httpsPort === 0) &&
+                    data?.httpPort &&
+                    listeners.includes(data.httpPort)
+                ) {
+                    portProtocolCache.set(data.httpPort, "http");
+                    return { lsPort: data.httpPort, lsProtocol: "http" };
                 }
             }
         }
     } catch (_) {
-        // Fallback to active HTTPS probing
+        // Fallback to active probing
     }
 
     const candidates: number[] = [];
@@ -369,10 +420,9 @@ async function detectLanguageServerPort(
         }
     }
 
-    if (candidates.length === 0) {
-        throw new Error(
-            "No Antigravity HTTPS Language Server listener was found."
-        );
+    if (candidates.length === 1) {
+        portProtocolCache.set(candidates[0], "https");
+        return { lsPort: candidates[0], lsProtocol: "https" };
     }
 
     if (candidates.length > 1) {
@@ -383,7 +433,14 @@ async function detectLanguageServerPort(
         );
     }
 
-    return candidates[0];
+    if (listeners.includes(hubPort) && (await probeHttpPort(hubPort))) {
+        portProtocolCache.set(hubPort, "http");
+        return { lsPort: hubPort, lsProtocol: "http" };
+    }
+
+    throw new Error(
+        "No Antigravity HTTPS Language Server listener was found."
+    );
 }
 
 function extractCsrfToken(
@@ -484,8 +541,10 @@ function invokeConnectJson<T>(
 ): Promise<T> {
     return new Promise((resolve, reject) => {
         const body = JSON.stringify(payload);
+        const protocol = portProtocolCache.get(port) ?? "https";
+        const requester = protocol === "http" ? http.request : https.request;
 
-        const request = https.request(
+        const request = requester(
             {
                 hostname: "127.0.0.1",
                 port,
@@ -494,9 +553,13 @@ function invokeConnectJson<T>(
                     `/${method}`,
                 method: "POST",
 
-                // AGY's localhost certificate is not trusted by
-                // the Windows public CA store.
-                rejectUnauthorized: false,
+                ...(protocol === "https"
+                    ? {
+                          // AGY's localhost certificate is not trusted by
+                          // the Windows public CA store.
+                          rejectUnauthorized: false,
+                      }
+                    : {}),
                 agent: undefined,
 
                 headers: {
@@ -677,7 +740,7 @@ if ($processes.Count -eq 0) {
         output = await runPowerShell(script);
     } else {
         try {
-            const { stdout } = await execFileAsync('ps', ['-eo', 'pid,command'], { timeout: 5000, maxBuffer: 1024 * 1024 });
+            const { stdout } = await execFileAsync('ps', getPosixProcessListArgs('pid,command'), { timeout: 5000, maxBuffer: 1024 * 1024 });
             const lines = stdout.split('\n');
             const processes: AgyProcessInfo[] = [];
             for (let i = 1; i < lines.length; i++) {
@@ -821,8 +884,10 @@ if ($processes.Count -eq 0) {
             backendType: "language_server",
             hubPort: resolvedLsPort,
             lsPort: resolvedLsPort,
+            lsProtocol: "https",
             csrfToken,
         };
+        portProtocolCache.set(resolvedLsPort, "https");
         cachedBackendSession = lsSession;
         cachedBackendSessionTime = Date.now();
         return lsSession;
@@ -843,7 +908,7 @@ if ($processes.Count -eq 0) {
         );
     }
 
-    const lsPort = await detectLanguageServerPort(listeners, hubPort);
+    const { lsPort, lsProtocol } = await detectLanguageServerPort(listeners, hubPort);
 
     const hub = await requestHttpText(
         new URL(`http://127.0.0.1:${hubPort}/`)
@@ -862,6 +927,7 @@ if ($processes.Count -eq 0) {
         backendType: "agy",
         hubPort,
         lsPort,
+        lsProtocol,
         csrfToken,
     };
     cachedBackendSession = agySession;
@@ -2184,7 +2250,8 @@ async function getAntigravityQuotaSummaryFromUserStatus(
                     groupDisplayName: groupName,
                     remainingFraction: minFrac,
                     resetTime: earliestReset,
-                    window: "5h",
+                    // GetUserStatus has per-model quota but no authoritative window label.
+                    window: "model",
                 },
             ],
         };

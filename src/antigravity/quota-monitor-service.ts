@@ -10,7 +10,7 @@ import { attachDetectedImageQuota } from "./image-quota-detector";
 import {
     getAccountRemainingPercent,
     getManagedAccountUsageSnapshots,
-    refreshExpiredManagedAccountUsageSnapshots,
+    ManagedAccountUsageSnapshot,
     saveManagedAccountUsageSnapshot,
 } from "./quota-summary-store";
 import { recordUsageSnapshotIfAvailable } from "./quota-history-store";
@@ -28,6 +28,16 @@ export interface QuotaMonitorConfig {
     quotaAlertScope?: "all" | "gemini" | "claude-gpt";
     autoSwitchThresholdPercent?: number;
     autoSwitchGroupPriority?: string;
+}
+
+function getRecentAccountRemainingPercent(snapshot?: ManagedAccountUsageSnapshot): number | undefined {
+    if (!snapshot) return undefined;
+    const fetchedAt = Date.parse(snapshot.fetchedAt);
+    if (!Number.isFinite(fetchedAt) || Date.now() - fetchedAt > 10 * 60_000) return undefined;
+    if (snapshot.buckets.some(bucket => bucket.resetTime && Date.parse(bucket.resetTime) <= Date.now())) {
+        return undefined;
+    }
+    return getAccountRemainingPercent(snapshot);
 }
 
 /**
@@ -55,6 +65,7 @@ export class QuotaMonitorService implements vscode.Disposable {
         private readonly onQuotaUpdated?: (
             usage: AntigravityQuotaSummarySnapshot,
         ) => Promise<void> | void,
+        private readonly onQuotaError?: (error: unknown) => Promise<void> | void,
     ) {
         this.config = this.sanitizeConfig(initialConfig);
         this.start();
@@ -139,12 +150,6 @@ export class QuotaMonitorService implements vscode.Disposable {
                 usage,
             );
 
-            // Auto-replenish expired snapshots of saved accounts whose resetTime has arrived
-            await refreshExpiredManagedAccountUsageSnapshots(
-                this.context,
-                current.email,
-            ).catch(() => false);
-
             // Notify UI listener
             if (this.onQuotaUpdated) {
                 await this.onQuotaUpdated(usage);
@@ -156,8 +161,8 @@ export class QuotaMonitorService implements vscode.Disposable {
             }
 
             return usage;
-        } catch {
-            // Background monitoring fails silently without breaking the user experience
+        } catch (error) {
+            await Promise.resolve(this.onQuotaError?.(error)).catch(() => undefined);
             return null;
         } finally {
             this.isRefreshing = false;
@@ -311,7 +316,7 @@ export class QuotaMonitorService implements vscode.Disposable {
 
             let maxPercent = -1;
             for (const candidate of otherAccounts) {
-                const candidatePercent = getAccountRemainingPercent(
+                const candidatePercent = getRecentAccountRemainingPercent(
                     usageSnapshots[candidate.email.toLowerCase()],
                 );
                 if (typeof candidatePercent === "number" && candidatePercent > lowestRemainingPercent) {
@@ -499,7 +504,7 @@ export class QuotaMonitorService implements vscode.Disposable {
         let best: { email: string; label?: string; percent: number; rank: number; pinned: boolean } | undefined;
 
         for (const candidate of otherAccounts) {
-            const pct = getAccountRemainingPercent(
+            const pct = getRecentAccountRemainingPercent(
                 usageSnapshots[candidate.email.toLowerCase()],
             );
             if (typeof pct !== "number" || pct <= minPercent) {
@@ -645,7 +650,7 @@ export class QuotaMonitorService implements vscode.Disposable {
         let bestCandidate: { email: string; label?: string; percent: number } | undefined;
         let maxPercent = -1;
         for (const candidate of otherAccounts) {
-            const candidatePercent = getAccountRemainingPercent(
+            const candidatePercent = getRecentAccountRemainingPercent(
                 usageSnapshots[candidate.email.toLowerCase()],
             );
             if (typeof candidatePercent === "number" && candidatePercent > 0) {

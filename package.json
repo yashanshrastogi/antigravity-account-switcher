@@ -310,7 +310,7 @@
                 },
                 "boygr.antigravityAccountSwitcher.autoRefreshIntervalMinutes": {
                     "type": "integer",
-                    "default": 5,
+                    "default": 1,
                     "enum": [
                         0,
                         1,
@@ -321,8 +321,8 @@
                     ],
                     "enumDescriptions": [
                         "Off (Manual only)",
-                        "Every 1 minute",
-                        "Every 5 minutes (Recommended)",
+                        "Every 1 minute (Recommended)",
+                        "Every 5 minutes",
                         "Every 15 minutes",
                         "Every 30 minutes",
                         "Every 1 hour"

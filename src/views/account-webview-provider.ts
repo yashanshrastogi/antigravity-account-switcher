@@ -285,7 +285,7 @@ const DEFAULT_PREFERENCES: AccountSwitcherPreferences = {
     showSaved: true,
     showRuntime: true,
     showQuotaAnalytics: false,
-    autoRefreshIntervalMinutes: 5,
+    autoRefreshIntervalMinutes: 1,
     enableLowQuotaReminder: true,
     lowQuotaThresholdPercent: 20,
     smartQuotaFallback: true,
@@ -427,6 +427,7 @@ export class AntigravityAccountWebviewProvider
                 this.snapshot = {
                     ...this.snapshot,
                     usage,
+                    usageError: undefined,
                     usageSnapshots: getManagedAccountUsageSnapshots(this.context),
                     quotaHistory: getAllAccountsQuotaHistory(this.context, 30),
                 };
@@ -438,6 +439,13 @@ export class AntigravityAccountWebviewProvider
                 if (this.view) {
                     await this.postState(false);
                 }
+            },
+            async error => {
+                this.snapshot = {
+                    ...this.snapshot,
+                    usageError: formatFriendlyErrorMessage(error),
+                };
+                await this.postState(false);
             },
         );
         this.quotaMonitor.onAudioChime = async (chime: "restored" | "warning") => {
@@ -745,7 +753,6 @@ export class AntigravityAccountWebviewProvider
                     const normalizedEmail = current.email.trim().toLowerCase();
                     if (usageSnapshots[normalizedEmail]) {
                         usage = usageSnapshots[normalizedEmail];
-                        usageError = undefined;
                     }
                 }
 

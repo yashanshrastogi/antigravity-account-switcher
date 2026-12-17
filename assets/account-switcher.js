@@ -33,7 +33,7 @@
             showSaved: true,
             showRuntime: true,
             showQuotaAnalytics: false,
-            autoRefreshIntervalMinutes: 5,
+            autoRefreshIntervalMinutes: 1,
             enableLowQuotaReminder: true,
             lowQuotaThresholdPercent: 20,
             smartQuotaFallback: true,
@@ -509,10 +509,10 @@
                 "Off (Manual only)",
 
             every1Minute:
-                "Every 1 minute",
+                "Every 1 minute (Recommended)",
 
             every5Minutes:
-                "Every 5 minutes (Recommended)",
+                "Every 5 minutes",
 
             every15Minutes:
                 "Every 15 minutes",
@@ -3333,6 +3333,9 @@
                     usage.fetchedAt
                 )
                 : "";
+        const quotaAge = usage?.fetchedAt ? Date.now() - Date.parse(usage.fetchedAt) : NaN;
+        const cachedQuota = Boolean(state.usageError) || !Number.isFinite(quotaAge) ||
+            quotaAge > Math.max(2, state.preferences?.autoRefreshIntervalMinutes || 5) * 120000;
 
         const usageUnavailable = groups.length === 0;
 
@@ -3380,6 +3383,12 @@
                             : ""
                     }
                 </div>
+
+                ${!usageUnavailable && cachedQuota ? `
+                    <div class="quota-freshness-warning" role="status">
+                        Cached quota${updated ? ` from ${escapeHtml(updated)}` : ""}; live refresh unavailable or overdue.
+                        <button type="button" class="btn secondary-btn compact" data-action="refresh">Refresh</button>
+                    </div>` : ""}
 
                 <div class="current-usage-body saved-account-quota-area">
                     ${usageHtml}
@@ -4366,6 +4375,8 @@
                     usageData.fetchedAt
                 )
                 : "";
+        const quotaAge = usageData?.fetchedAt ? Date.now() - Date.parse(usageData.fetchedAt) : NaN;
+        const quotaIsStale = !Number.isFinite(quotaAge) || quotaAge > Math.max(2, state.preferences?.autoRefreshIntervalMinutes || 5) * 120000;
 
         const lastUsedText = isActive
             ? ""
@@ -4379,8 +4390,8 @@
         }
         if (updated) {
             const updatedLabel = isActive
-                ? (t("liveData") || "Live data")
-                : (t("updated") || "Snapshot updated");
+                ? (state.usageError || quotaIsStale ? "Cached quota" : (t("liveData") || "Live data"))
+                : "Last checked quota";
             tooltipParts.push(`${updatedLabel}: ${updated}`);
         }
         const lastSeenTooltip = tooltipParts.join(" • ");
@@ -4521,6 +4532,9 @@
 
                                     <div class="saved-badges-row">
                                         ${renderPlanBadge(account)}
+                                        ${usageData && (quotaIsStale || (isActive && state.usageError))
+                                            ? `<span class="quota-cached-badge" title="Last checked ${escapeHtml(updated || "unknown")}; inactive accounts are not polled">Cached ${escapeHtml(updated || "quota")}</span>`
+                                            : ""}
                                         ${
                                             isActive && isGoogleVerificationRequired(state.usageError)
                                                 ? `
@@ -7238,6 +7252,9 @@
 
         const usage = state.usage;
         const updated = usage?.fetchedAt ? formatRelativeTime(usage.fetchedAt) : "";
+        const quotaAge = usage?.fetchedAt ? Date.now() - Date.parse(usage.fetchedAt) : NaN;
+        const cachedQuota = Boolean(state.usageError) || !Number.isFinite(quotaAge) ||
+            quotaAge > Math.max(2, state.preferences?.autoRefreshIntervalMinutes || 5) * 120000;
         const allGroups = Array.isArray(usage?.groups) ? usage.groups : [];
         const gemini =
             snapshotGroup(usage, name => name.includes("gemini") && name.includes("model")) ||
@@ -7385,6 +7402,11 @@
 
                 <!-- Quota Telemetry Section -->
                 <div class="lp-section lp-quota-section">
+                    ${!usageUnavailable && cachedQuota ? `
+                        <div class="quota-freshness-warning" role="status">
+                            Cached quota${updated ? ` from ${escapeHtml(updated)}` : ""}; live refresh unavailable or overdue.
+                            <button type="button" class="lp-text-btn accent" data-action="refresh">Refresh</button>
+                        </div>` : ""}
                     ${
                         usageUnavailable
                             ? `
@@ -7524,7 +7546,7 @@
                 netOff: Boolean(s.networkOffline),
                 cur: s.current ? [s.current.email, s.current.plan, s.current.displayName] : null,
                 accs: (s.accounts || []).map(a => [a.email, a.label, a.plan, a.planChangedFrom, a.planChangedTo, a.pinned, a.group]),
-                usage: s.usage ? (s.usage.buckets || []).map(b => [b.bucketId, b.remainingFraction, b.resetTime]) : null,
+                usage: s.usage ? [s.usage.fetchedAt, (s.usage.buckets || []).map(b => [b.bucketId, b.remainingFraction, b.resetTime])] : null,
                 snaps: Object.keys(s.usageSnapshots || {}).map(k => [k, s.usageSnapshots[k]?.fetchedAt]),
                 ws: s.workspaceBinding ? [s.workspaceBinding.workspaceName, s.workspaceBinding.boundEmail] : null,
             });
@@ -7864,7 +7886,7 @@
             hideSaved: false,
             hideRuntime: false,
             showQuotaAnalytics: false,
-            autoRefreshIntervalMinutes: 5,
+            autoRefreshIntervalMinutes: 1,
             enableLowQuotaReminder: true,
             lowQuotaThresholdPercent: 20,
             smartQuotaFallback: true,

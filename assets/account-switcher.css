@@ -8084,6 +8084,57 @@ body {
     box-shadow: 0 0 4px color-mix(in srgb, var(--ag-error, #ef4444) 45%, transparent);
 }
 
+/* Follow the IDE font setting while keeping quota figures readable on wide panes. */
+.lp-shell {
+    --quota-text-size: clamp(12px, calc(var(--vscode-font-size, 13px) + clamp(0px, 0.45vw, 3px)), 16px);
+    --quota-detail-size: clamp(11px, calc(var(--vscode-font-size, 13px) + clamp(0px, 0.2vw, 2px)), 15px);
+}
+
+.lp-shell .saved-usage-family,
+.lp-shell .quota-window-name,
+.lp-shell .quota-percent,
+.lp-shell .lp-family-title,
+.lp-shell .lp-meter-pct,
+.lp-shell .lp-name,
+.lp-shell .identity-name {
+    font-size: var(--quota-text-size);
+}
+
+.lp-shell .saved-usage-metric,
+.lp-shell .saved-quota-reset,
+.lp-shell .quota-bucket-meta,
+.lp-shell .lp-meter-top,
+.lp-shell .lp-meter-reset,
+.lp-shell .lp-email,
+.lp-shell .identity-email,
+.lp-shell .saved-updated,
+.lp-shell .lp-updated {
+    font-size: var(--quota-detail-size);
+}
+
+.quota-freshness-warning,
+.quota-cached-badge {
+    color: var(--vscode-notificationsWarningIcon-foreground, #cca700);
+    font-size: var(--quota-detail-size, 12px);
+    line-height: 1.4;
+}
+
+.quota-freshness-warning {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 5px 0 9px;
+}
+
+@media (max-width: 350px) {
+    .lp-shell .saved-usage-summary,
+    .lp-shell .quota-buckets {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
 
 
 

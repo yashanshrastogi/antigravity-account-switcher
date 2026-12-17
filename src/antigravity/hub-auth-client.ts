@@ -2250,7 +2250,8 @@ async function getAntigravityQuotaSummaryFromUserStatus(
                     groupDisplayName: groupName,
                     remainingFraction: minFrac,
                     resetTime: earliestReset,
-                    window: "5h",
+                    // GetUserStatus has per-model quota but no authoritative window label.
+                    window: "model",
                 },
             ],
         };
